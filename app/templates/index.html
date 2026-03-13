@@ -1,0 +1,205 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Task Manager - AWS Three-Tier Architecture Demo</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            background: #f0f2f5;
+            color: #1a1a2e;
+            line-height: 1.6;
+        }
+        .header {
+            background: linear-gradient(135deg, #232f3e 0%, #37475a 100%);
+            color: white;
+            padding: 1.5rem 2rem;
+            text-align: center;
+        }
+        .header h1 { font-size: 1.5rem; margin-bottom: 0.25rem; }
+        .header p { font-size: 0.85rem; opacity: 0.8; }
+        .badge {
+            display: inline-block;
+            background: #ff9900;
+            color: #232f3e;
+            padding: 0.15rem 0.5rem;
+            border-radius: 3px;
+            font-size: 0.7rem;
+            font-weight: 700;
+            margin-top: 0.5rem;
+        }
+        .container { max-width: 700px; margin: 2rem auto; padding: 0 1rem; }
+        .card {
+            background: white;
+            border-radius: 8px;
+            box-shadow: 0 1px 3px rgba(0,0,0,0.1);
+            padding: 1.5rem;
+            margin-bottom: 1.5rem;
+        }
+        .form-group { margin-bottom: 1rem; }
+        .form-group label { display: block; font-weight: 600; margin-bottom: 0.25rem; font-size: 0.9rem; }
+        .form-group input, .form-group textarea {
+            width: 100%;
+            padding: 0.6rem;
+            border: 1px solid #ddd;
+            border-radius: 4px;
+            font-size: 0.9rem;
+        }
+        .form-group textarea { resize: vertical; min-height: 60px; }
+        .btn {
+            background: #ff9900;
+            color: #232f3e;
+            border: none;
+            padding: 0.6rem 1.2rem;
+            border-radius: 4px;
+            cursor: pointer;
+            font-weight: 600;
+            font-size: 0.9rem;
+        }
+        .btn:hover { background: #ec7211; }
+        .btn-sm { padding: 0.3rem 0.6rem; font-size: 0.75rem; }
+        .btn-danger { background: #d13212; color: white; }
+        .btn-danger:hover { background: #b02a0c; }
+        .btn-success { background: #1b8901; color: white; }
+        .btn-success:hover { background: #157001; }
+        .task-item {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            padding: 0.75rem 0;
+            border-bottom: 1px solid #eee;
+        }
+        .task-item:last-child { border-bottom: none; }
+        .task-info h3 { font-size: 0.95rem; }
+        .task-info p { font-size: 0.8rem; color: #666; }
+        .status-badge {
+            font-size: 0.7rem;
+            padding: 0.15rem 0.4rem;
+            border-radius: 3px;
+            font-weight: 600;
+            text-transform: uppercase;
+        }
+        .status-pending { background: #fff3cd; color: #856404; }
+        .status-in_progress { background: #cce5ff; color: #004085; }
+        .status-completed { background: #d4edda; color: #155724; }
+        .task-actions { display: flex; gap: 0.4rem; align-items: center; }
+        .arch-info {
+            background: #232f3e;
+            color: #aab7c4;
+            padding: 1rem 1.5rem;
+            border-radius: 8px;
+            font-size: 0.8rem;
+            margin-top: 1rem;
+        }
+        .arch-info span { color: #ff9900; font-weight: 600; }
+        #loading { text-align: center; padding: 2rem; color: #666; }
+        .empty-state { text-align: center; padding: 2rem; color: #999; }
+    </style>
+</head>
+<body>
+    <div class="header">
+        <h1>Task Manager</h1>
+        <p>AWS Three-Tier Architecture Demo</p>
+        <div class="badge">RUNNING ON EC2</div>
+    </div>
+
+    <div class="container">
+        <div class="card">
+            <h2 style="margin-bottom: 1rem; font-size: 1.1rem;">New Task</h2>
+            <form id="taskForm">
+                <div class="form-group">
+                    <label for="title">Title</label>
+                    <input type="text" id="title" placeholder="e.g. Set up VPC peering" required>
+                </div>
+                <div class="form-group">
+                    <label for="description">Description</label>
+                    <textarea id="description" placeholder="Optional details..."></textarea>
+                </div>
+                <button type="submit" class="btn">Add Task</button>
+            </form>
+        </div>
+
+        <div class="card">
+            <h2 style="margin-bottom: 1rem; font-size: 1.1rem;">Tasks</h2>
+            <div id="taskList"><div id="loading">Loading tasks...</div></div>
+        </div>
+
+        <div class="arch-info">
+            <span>Architecture:</span> Web Tier (this page) &rarr; App Tier (Flask API on EC2) &rarr; Data Tier (RDS MySQL)<br>
+            <span>Instance ID:</span> <span id="instanceId">Fetching...</span>
+        </div>
+    </div>
+
+    <script>
+        const API = '/api/tasks';
+
+        async function loadTasks() {
+            try {
+                const res = await fetch(API);
+                const tasks = await res.json();
+                const list = document.getElementById('taskList');
+                if (tasks.length === 0) {
+                    list.innerHTML = '<div class="empty-state">No tasks yet. Add one above.</div>';
+                    return;
+                }
+                list.innerHTML = tasks.map(t => `
+                    <div class="task-item">
+                        <div class="task-info">
+                            <h3>${t.title} <span class="status-badge status-${t.status}">${t.status.replace('_', ' ')}</span></h3>
+                            <p>${t.description || 'No description'}</p>
+                        </div>
+                        <div class="task-actions">
+                            ${t.status !== 'completed' ? `<button class="btn btn-success btn-sm" onclick="updateStatus(${t.id}, '${t.status === 'pending' ? 'in_progress' : 'completed'}')">
+                                ${t.status === 'pending' ? 'Start' : 'Done'}
+                            </button>` : ''}
+                            <button class="btn btn-danger btn-sm" onclick="deleteTask(${t.id})">X</button>
+                        </div>
+                    </div>
+                `).join('');
+            } catch (e) {
+                document.getElementById('taskList').innerHTML =
+                    '<div class="empty-state">Failed to connect to API. Check app tier.</div>';
+            }
+        }
+
+        document.getElementById('taskForm').addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const title = document.getElementById('title').value;
+            const description = document.getElementById('description').value;
+            await fetch(API, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ title, description })
+            });
+            document.getElementById('title').value = '';
+            document.getElementById('description').value = '';
+            loadTasks();
+        });
+
+        async function updateStatus(id, status) {
+            await fetch(`${API}/${id}`, {
+                method: 'PUT',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ status })
+            });
+            loadTasks();
+        }
+
+        async function deleteTask(id) {
+            await fetch(`${API}/${id}`, { method: 'DELETE' });
+            loadTasks();
+        }
+
+        // Fetch EC2 instance metadata (works when running on EC2)
+        fetch('/health').then(r => r.json()).then(d => {
+            document.getElementById('instanceId').textContent = d.status === 'healthy' ? 'Connected' : 'Disconnected';
+        }).catch(() => {
+            document.getElementById('instanceId').textContent = 'Local';
+        });
+
+        loadTasks();
+    </script>
+</body>
+</html>

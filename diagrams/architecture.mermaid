@@ -1,0 +1,68 @@
+graph TB
+    subgraph Internet
+        USER[/"Users"/]
+    end
+
+    subgraph AWS Cloud
+        subgraph VPC ["VPC 10.0.0.0/16"]
+
+            subgraph Public Subnets
+                subgraph AZ1-Public ["AZ-1 Public 10.0.1.0/24"]
+                    NAT1[NAT Gateway]
+                    ALB1[ALB Node]
+                end
+                subgraph AZ2-Public ["AZ-2 Public 10.0.2.0/24"]
+                    ALB2[ALB Node]
+                end
+            end
+
+            ALB{Application Load Balancer}
+
+            subgraph Private Subnets - App Tier
+                subgraph AZ1-App ["AZ-1 Private App 10.0.3.0/24"]
+                    EC2A[EC2 - Flask App]
+                end
+                subgraph AZ2-App ["AZ-2 Private App 10.0.4.0/24"]
+                    EC2B[EC2 - Flask App]
+                end
+            end
+
+            ASG["Auto Scaling Group\nMin: 2 | Max: 4"]
+
+            subgraph Private Subnets - Data Tier
+                subgraph AZ1-DB ["AZ-1 Private DB 10.0.5.0/24"]
+                    RDS1[(RDS Primary\nMySQL)]
+                end
+                subgraph AZ2-DB ["AZ-2 Private DB 10.0.6.0/24"]
+                    RDS2[(RDS Standby\nMySQL)]
+                end
+            end
+        end
+
+        IGW[Internet Gateway]
+    end
+
+    USER --> IGW
+    IGW --> ALB
+    ALB --> ALB1
+    ALB --> ALB2
+    ALB --> EC2A
+    ALB --> EC2B
+    ASG -.-> EC2A
+    ASG -.-> EC2B
+    EC2A --> RDS1
+    EC2B --> RDS1
+    RDS1 -.->|Sync| RDS2
+    EC2A --> NAT1
+    EC2B --> NAT1
+    NAT1 --> IGW
+
+    classDef public fill:#ff9900,stroke:#232f3e,color:#232f3e
+    classDef private fill:#3b48cc,stroke:#232f3e,color:white
+    classDef db fill:#2e73b8,stroke:#232f3e,color:white
+    classDef gateway fill:#232f3e,stroke:#ff9900,color:#ff9900
+
+    class ALB1,ALB2,NAT1 public
+    class EC2A,EC2B private
+    class RDS1,RDS2 db
+    class IGW,ALB gateway
